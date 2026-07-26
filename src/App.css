@@ -250,6 +250,112 @@ button.primary:hover:not(:disabled) {
   margin-top: 10px;
 }
 
+.modal-backdrop {
+  position: fixed;
+  inset: 0;
+  background: rgba(12, 13, 16, 0.72);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  z-index: 20;
+}
+
+.modal {
+  background: #24252c;
+  border: 1px solid #45464f;
+  border-radius: 10px;
+  width: min(760px, 100%);
+  max-height: 88vh;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.modal-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 12px 16px;
+  border-bottom: 1px solid #34353d;
+}
+
+.modal-head h2 {
+  font-size: 15px;
+  margin: 0;
+  flex: 1;
+}
+
+.modal-body {
+  padding: 16px;
+  overflow: auto;
+  font-size: 13px;
+}
+
+.modal-body section {
+  margin-bottom: 20px;
+}
+
+.modal-body h3 {
+  font-size: 13px;
+  margin: 0 0 6px;
+}
+
+.modal-body code {
+  font-size: 12px;
+  word-break: break-all;
+}
+
+.modal-body a {
+  color: #7aa7f5;
+}
+
+.muted {
+  color: #9b9ca6;
+}
+
+.warn {
+  color: #e5a05a;
+}
+
+.storage-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12px;
+}
+
+.storage-table th,
+.storage-table td {
+  text-align: left;
+  padding: 5px 8px;
+  border-bottom: 1px solid #34353d;
+  vertical-align: top;
+  white-space: nowrap;
+}
+
+.storage-table td.wrap {
+  white-space: normal;
+  word-break: break-all;
+  max-width: 320px;
+}
+
+.badge {
+  margin-left: 6px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: #3567d6;
+  font-size: 11px;
+}
+
+.save-preview {
+  display: block;
+  max-width: 100%;
+  max-height: 55vh;
+  margin: 10px auto;
+  border-radius: 6px;
+  background: #1b1c21;
+}
+
 @media (max-width: 800px) {
   .workspace {
     flex-direction: column;

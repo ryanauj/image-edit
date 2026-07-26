@@ -4,7 +4,14 @@ import type { DocHandle } from '@automerge/automerge-repo'
 import EditorCanvas from './EditorCanvas'
 import { editorReducer, initialState } from './editorState'
 import type { EditorAction, EditorState, Snapshot } from './editorState'
-import { getImage, loadImage } from './imageCache'
+import {
+  canShareImageFile,
+  downloadBlob,
+  EXPORT_FILENAME,
+  renderSceneToBlob,
+  shareImageFile,
+} from './exportImage'
+import { loadImage } from './imageCache'
 import {
   bytesToSnapshot,
   createProjectDoc,
@@ -17,7 +24,8 @@ import {
   toSnapshot,
 } from './persistence'
 import type { ProjectDoc } from './persistence'
-import { drawScene, FONT_FAMILIES } from './render'
+import { FONT_FAMILIES } from './render'
+import StorageDialog from './StorageDialog'
 import type { ImageLayer, Layer, TextLayer } from './types'
 import './App.css'
 
@@ -27,15 +35,6 @@ function stateSnapshot(state: EditorState): Snapshot {
     canvasHeight: state.canvasHeight,
     layers: state.layers,
   }
-}
-
-function downloadBlob(blob: Blob, filename: string): void {
-  const url = URL.createObjectURL(blob)
-  const a = document.createElement('a')
-  a.href = url
-  a.download = filename
-  a.click()
-  URL.revokeObjectURL(url)
 }
 
 function readFileAsDataURL(file: File): Promise<string> {
@@ -301,6 +300,11 @@ function App() {
   const stateRef = useRef(state)
   stateRef.current = state
   const [docHandle, setDocHandle] = useState<DocHandle<ProjectDoc> | null>(null)
+  const [showStorage, setShowStorage] = useState(false)
+  // Object URL of the fallback "long-press to save" preview, when sharing
+  // straight to Photos was not possible.
+  const [previewUrl, setPreviewUrl] = useState<string | null>(null)
+  const [canShare] = useState(canShareImageFile)
   // Canonical form of the last state written to (or read from) the Automerge
   // doc, used to tell our own echoes apart from remote/cross-tab changes.
   const lastSyncedRef = useRef<string | null>(null)
@@ -446,6 +450,12 @@ function App() {
     }
   }, [addImageFiles])
 
+  // Release the preview's object URL when it is replaced or unmounted.
+  useEffect(() => {
+    if (!previewUrl) return
+    return () => URL.revokeObjectURL(previewUrl)
+  }, [previewUrl])
+
   const newProject = () => {
     if (
       state.layers.length > 0 &&
@@ -498,27 +508,31 @@ function App() {
     }
   }
 
+  const renderPng = () =>
+    renderSceneToBlob({
+      canvasWidth: state.canvasWidth,
+      canvasHeight: state.canvasHeight,
+      layers: state.layers,
+    })
+
   const exportPng = async () => {
-    const canvas = document.createElement('canvas')
-    canvas.width = state.canvasWidth
-    canvas.height = state.canvasHeight
-    const ctx = canvas.getContext('2d')
-    if (!ctx) return
-    await Promise.all(
-      state.layers
-        .filter((l): l is ImageLayer => l.type === 'image' && l.visible)
-        .map((l) => loadImage(l.src).catch(() => undefined)),
-    )
-    drawScene(ctx, canvas.width, canvas.height, state.layers, getImage)
-    canvas.toBlob((blob) => {
-      if (!blob) return
-      const url = URL.createObjectURL(blob)
-      const a = document.createElement('a')
-      a.href = url
-      a.download = 'image-edit.png'
-      a.click()
-      URL.revokeObjectURL(url)
-    }, 'image/png')
+    const blob = await renderPng()
+    if (!blob) return
+    downloadBlob(blob, EXPORT_FILENAME)
+  }
+
+  /**
+   * iOS can only add an image to Photos through the system share sheet, so
+   * hand the PNG to `navigator.share`. When that is unavailable — or the user
+   * gesture expired while the PNG encoded — fall back to a preview the user
+   * can long-press and "Add to Photos".
+   */
+  const saveToPhotos = async () => {
+    const blob = await renderPng()
+    if (!blob) return
+    const outcome = await shareImageFile(blob, EXPORT_FILENAME)
+    if (outcome === 'shared' || outcome === 'cancelled') return
+    setPreviewUrl(URL.createObjectURL(blob))
   }
 
   return (
@@ -597,9 +611,19 @@ function App() {
             }}
           />
         </label>
-        <button className="primary" onClick={() => void exportPng()}>
-          Export PNG
+        <button onClick={() => void exportPng()}>Export PNG</button>
+        <button
+          className="primary"
+          onClick={() => void saveToPhotos()}
+          title={
+            canShare
+              ? 'Open the system share sheet — on iOS choose “Save Image”'
+              : 'Show the PNG so you can save it to your photo library'
+          }
+        >
+          Save to Photos
         </button>
+        <button onClick={() => setShowStorage(true)}>Storage</button>
         {docHandle && (
           <span className="save-status" title="Changes are stored in your browser">
             Autosaved
@@ -652,6 +676,35 @@ function App() {
           )}
         </aside>
       </main>
+      {previewUrl && (
+        <div className="modal-backdrop" onClick={() => setPreviewUrl(null)}>
+          <div
+            className="modal"
+            role="dialog"
+            aria-modal="true"
+            aria-label="Save image"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <header className="modal-head">
+              <h2>Save image</h2>
+              <button onClick={() => setPreviewUrl(null)}>Close</button>
+            </header>
+            <div className="modal-body">
+              <p>
+                Press and hold the image, then choose <strong>Add to Photos</strong>{' '}
+                (on a desktop browser, right-click → Save image as).
+              </p>
+              <img className="save-preview" src={previewUrl} alt="Exported composition" />
+              <p>
+                <a href={previewUrl} download={EXPORT_FILENAME}>
+                  Download the PNG file instead
+                </a>
+              </p>
+            </div>
+          </div>
+        </div>
+      )}
+      {showStorage && <StorageDialog onClose={() => setShowStorage(false)} />}
     </div>
   )
 }
