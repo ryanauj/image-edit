@@ -27,6 +27,18 @@
   flex: 1;
 }
 
+.toolbar-divider {
+  width: 1px;
+  height: 20px;
+  background: #45464f;
+  margin: 0 4px;
+}
+
+.save-status {
+  font-size: 12px;
+  color: #7dc98f;
+}
+
 button {
   background: #33343d;
   color: #e6e7eb;

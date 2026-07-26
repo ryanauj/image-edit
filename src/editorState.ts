@@ -38,6 +38,7 @@ export type EditorAction =
   | { type: 'SNAPSHOT' }
   | { type: 'UNDO' }
   | { type: 'REDO' }
+  | { type: 'LOAD'; snapshot: Snapshot }
 
 export const initialState: EditorState = {
   canvasWidth: 800,
@@ -55,6 +56,14 @@ let idCounter = 0
 function nextId(prefix: string): string {
   idCounter += 1
   return `${prefix}-${idCounter}`
+}
+
+/** Keeps generated ids ahead of any ids arriving from a loaded document. */
+function bumpIdCounter(layers: Layer[]): void {
+  for (const layer of layers) {
+    const match = /-(\d+)$/.exec(layer.id)
+    if (match) idCounter = Math.max(idCounter, Number(match[1]))
+  }
 }
 
 function snap(state: EditorState): Snapshot {
@@ -312,6 +321,23 @@ export function editorReducer(
         selectedId: prev.layers.some((l) => l.id === state.selectedId)
           ? state.selectedId
           : null,
+      }
+    }
+    case 'LOAD': {
+      bumpIdCounter(action.snapshot.layers)
+      return {
+        ...state,
+        canvasWidth: action.snapshot.canvasWidth,
+        canvasHeight: action.snapshot.canvasHeight,
+        layers: action.snapshot.layers,
+        cropDraft: null,
+        selectedId: action.snapshot.layers.some(
+          (l) => l.id === state.selectedId,
+        )
+          ? state.selectedId
+          : null,
+        past: [],
+        future: [],
       }
     }
     case 'REDO': {

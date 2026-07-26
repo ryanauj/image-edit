@@ -1,12 +1,42 @@
-import { useCallback, useEffect, useReducer, useRef } from 'react'
+import { useCallback, useEffect, useReducer, useRef, useState } from 'react'
 import type { ChangeEvent, Dispatch } from 'react'
+import type { DocHandle } from '@automerge/automerge-repo'
 import EditorCanvas from './EditorCanvas'
 import { editorReducer, initialState } from './editorState'
-import type { EditorAction, EditorState } from './editorState'
+import type { EditorAction, EditorState, Snapshot } from './editorState'
 import { getImage, loadImage } from './imageCache'
+import {
+  bytesToSnapshot,
+  createProjectDoc,
+  getRepo,
+  importProjectDoc,
+  openProjectDoc,
+  reconcile,
+  snapshotKey,
+  snapshotToBytes,
+  toSnapshot,
+} from './persistence'
+import type { ProjectDoc } from './persistence'
 import { drawScene, FONT_FAMILIES } from './render'
 import type { ImageLayer, Layer, TextLayer } from './types'
 import './App.css'
+
+function stateSnapshot(state: EditorState): Snapshot {
+  return {
+    canvasWidth: state.canvasWidth,
+    canvasHeight: state.canvasHeight,
+    layers: state.layers,
+  }
+}
+
+function downloadBlob(blob: Blob, filename: string): void {
+  const url = URL.createObjectURL(blob)
+  const a = document.createElement('a')
+  a.href = url
+  a.download = filename
+  a.click()
+  URL.revokeObjectURL(url)
+}
 
 function readFileAsDataURL(file: File): Promise<string> {
   return new Promise((resolve, reject) => {
@@ -267,8 +297,69 @@ function TextPropertiesPanel({ layer, dispatch }: TextPropsPanelProps) {
 function App() {
   const [state, dispatch] = useReducer(editorReducer, initialState)
   const fileInputRef = useRef<HTMLInputElement>(null)
+  const projectInputRef = useRef<HTMLInputElement>(null)
   const stateRef = useRef(state)
   stateRef.current = state
+  const [docHandle, setDocHandle] = useState<DocHandle<ProjectDoc> | null>(null)
+  // Canonical form of the last state written to (or read from) the Automerge
+  // doc, used to tell our own echoes apart from remote/cross-tab changes.
+  const lastSyncedRef = useRef<string | null>(null)
+
+  const adoptHandle = useCallback(
+    (handle: DocHandle<ProjectDoc>) => {
+      const snapshot = toSnapshot(handle.doc())
+      lastSyncedRef.current = snapshotKey(snapshot)
+      dispatch({ type: 'LOAD', snapshot })
+      setDocHandle(handle)
+    },
+    [dispatch],
+  )
+
+  // Open (or create) the locally stored project document on startup.
+  useEffect(() => {
+    const repo = getRepo()
+    if (!repo) return
+    let cancelled = false
+    openProjectDoc(repo)
+      .then((handle) => {
+        if (!cancelled) adoptHandle(handle)
+      })
+      .catch(() => {})
+    return () => {
+      cancelled = true
+    }
+  }, [adoptHandle])
+
+  // Apply document changes coming from elsewhere (e.g. another tab).
+  useEffect(() => {
+    if (!docHandle) return
+    const onChange = () => {
+      const snapshot = toSnapshot(docHandle.doc())
+      const key = snapshotKey(snapshot)
+      if (key !== lastSyncedRef.current) {
+        lastSyncedRef.current = key
+        dispatch({ type: 'LOAD', snapshot })
+      }
+    }
+    docHandle.on('change', onChange)
+    return () => {
+      docHandle.off('change', onChange)
+    }
+  }, [docHandle])
+
+  // Autosave local edits into the Automerge doc, debounced. The (potentially
+  // large) snapshot key is only computed once the edits settle.
+  useEffect(() => {
+    if (!docHandle) return
+    const timer = setTimeout(() => {
+      const snapshot = stateSnapshot(stateRef.current)
+      const key = snapshotKey(snapshot)
+      if (key === lastSyncedRef.current) return
+      lastSyncedRef.current = key
+      docHandle.change((doc) => reconcile(doc, snapshot))
+    }, 300)
+    return () => clearTimeout(timer)
+  }, [docHandle, state.canvasWidth, state.canvasHeight, state.layers])
 
   const selected: Layer | undefined = state.layers.find(
     (l) => l.id === state.selectedId,
@@ -355,6 +446,58 @@ function App() {
     }
   }, [addImageFiles])
 
+  const newProject = () => {
+    if (
+      state.layers.length > 0 &&
+      !window.confirm('Start a new project? The current one stays saved locally.')
+    ) {
+      return
+    }
+    const repo = getRepo()
+    if (repo) {
+      adoptHandle(createProjectDoc(repo))
+    } else {
+      dispatch({
+        type: 'LOAD',
+        snapshot: { canvasWidth: 800, canvasHeight: 600, layers: [] },
+      })
+    }
+  }
+
+  const saveProject = () => {
+    const snapshot = stateSnapshot(stateRef.current)
+    if (docHandle) {
+      // Flush any pending debounced edits before serializing.
+      const key = snapshotKey(snapshot)
+      if (key !== lastSyncedRef.current) {
+        lastSyncedRef.current = key
+        docHandle.change((doc) => reconcile(doc, snapshot))
+      }
+    }
+    const bytes = snapshotToBytes(snapshot)
+    downloadBlob(
+      new Blob([bytes.buffer as ArrayBuffer], { type: 'application/octet-stream' }),
+      'image-edit.automerge',
+    )
+  }
+
+  const onProjectFile = async (e: ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0]
+    e.target.value = ''
+    if (!file) return
+    try {
+      const bytes = new Uint8Array(await file.arrayBuffer())
+      const repo = getRepo()
+      if (repo) {
+        adoptHandle(importProjectDoc(repo, bytes))
+      } else {
+        dispatch({ type: 'LOAD', snapshot: bytesToSnapshot(bytes) })
+      }
+    } catch {
+      window.alert('Could not read that project file.')
+    }
+  }
+
   const exportPng = async () => {
     const canvas = document.createElement('canvas')
     canvas.width = state.canvasWidth
@@ -382,6 +525,17 @@ function App() {
     <div className="app">
       <header className="toolbar">
         <h1>Image Editor</h1>
+        <button onClick={newProject}>New</button>
+        <button onClick={() => projectInputRef.current?.click()}>Open</button>
+        <input
+          ref={projectInputRef}
+          type="file"
+          accept=".automerge"
+          hidden
+          onChange={(e) => void onProjectFile(e)}
+        />
+        <button onClick={saveProject}>Save</button>
+        <span className="toolbar-divider" />
         <button onClick={() => fileInputRef.current?.click()}>Add image</button>
         <input
           ref={fileInputRef}
@@ -446,6 +600,11 @@ function App() {
         <button className="primary" onClick={() => void exportPng()}>
           Export PNG
         </button>
+        {docHandle && (
+          <span className="save-status" title="Changes are stored in your browser">
+            Autosaved
+          </span>
+        )}
       </header>
       <main className="workspace">
         <section

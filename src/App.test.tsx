@@ -10,6 +10,9 @@ describe('App', () => {
     ).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Add image' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Add text' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'New' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Open' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Save' })).toBeInTheDocument()
     expect(
       screen.getByRole('button', { name: 'Export PNG' }),
     ).toBeInTheDocument()

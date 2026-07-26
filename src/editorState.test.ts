@@ -294,3 +294,53 @@ describe('undo/redo', () => {
     expect(editorReducer(initialState, { type: 'REDO' })).toBe(initialState)
   })
 })
+
+describe('LOAD', () => {
+  it('replaces the document and clears history', () => {
+    const dirty = addImage()
+    const incoming = addImage(initialState, 50, 50)
+    const loaded = editorReducer(dirty, {
+      type: 'LOAD',
+      snapshot: {
+        canvasWidth: 1024,
+        canvasHeight: 768,
+        layers: incoming.layers,
+      },
+    })
+    expect(loaded.canvasWidth).toBe(1024)
+    expect(loaded.layers).toEqual(incoming.layers)
+    expect(loaded.past).toHaveLength(0)
+    expect(loaded.future).toHaveLength(0)
+    // The previously selected layer is gone from the loaded doc.
+    expect(loaded.selectedId).toBeNull()
+  })
+
+  it('avoids id collisions with loaded layers', () => {
+    const loaded = editorReducer(initialState, {
+      type: 'LOAD',
+      snapshot: {
+        canvasWidth: 800,
+        canvasHeight: 600,
+        layers: [
+          {
+            id: 'image-9000',
+            type: 'image',
+            name: 'Image 1',
+            visible: true,
+            src: 'data:,x',
+            naturalWidth: 10,
+            naturalHeight: 10,
+            crop: { x: 0, y: 0, width: 10, height: 10 },
+            x: 0,
+            y: 0,
+            width: 10,
+            height: 10,
+          },
+        ],
+      },
+    })
+    const added = editorReducer(loaded, { type: 'ADD_TEXT' })
+    const newLayer = added.layers[added.layers.length - 1]
+    expect(newLayer.id).toBe('text-9001')
+  })
+})
