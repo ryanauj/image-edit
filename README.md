@@ -1,6 +1,22 @@
 # image-edit
 
-Vite + React + TypeScript scaffold with an **aggressive client-side gate**
+A browser-based image editor for quick compositing and meme making. Built with
+Vite + React + TypeScript on the plain Canvas API — no runtime dependencies
+beyond React.
+
+## Features
+
+- **Layers** — stack images and text, reorder, show/hide, duplicate, delete
+- **Images** — add via file picker, drag & drop, or paste; move by dragging,
+  resize with handles (corners keep aspect ratio, hold Shift to stretch)
+- **Crop** — per-image crop tool with draggable region, plus reset
+- **Text** — meme-style text with outline, font, size, and color controls;
+  drag corner handles to scale
+- **Canvas** — resizable work area, export the composition to PNG
+- **Undo/redo** — Ctrl+Z / Ctrl+Shift+Z, arrow keys nudge, Delete removes the
+  selected layer
+
+The project also serves as a testbed for an **aggressive client-side gate**
 instead of per-PR CI.
 
 ## Develop
